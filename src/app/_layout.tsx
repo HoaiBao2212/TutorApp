@@ -29,13 +29,19 @@ function AuthNavigator() {
       </Stack.Protected>
       <Stack.Protected guard={!!session && role === 'student'}>
         <Stack.Screen name="student" />
+        <Stack.Screen name="student/requests" />
+        <Stack.Screen name="tutors" />
       </Stack.Protected>
       <Stack.Protected guard={!!session && role === 'tutor'}>
         <Stack.Screen name="tutor" />
+        <Stack.Screen name="tutor/profile" />
         <Stack.Screen name="tutor/complete-profile" />
+        <Stack.Screen name="tutor/posts/create" />
+        <Stack.Screen name="tutor/requests" />
       </Stack.Protected>
       <Stack.Protected guard={!!session && !!role}>
         <Stack.Screen name="profile" />
+        <Stack.Screen name="posts" />
       </Stack.Protected>
       <Stack.Protected guard={!!session && !role}>
         <Stack.Screen name="role-error" />

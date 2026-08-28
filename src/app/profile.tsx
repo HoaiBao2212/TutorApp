@@ -1,3 +1,5 @@
+import { decode } from 'base64-arraybuffer';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import {
@@ -45,19 +47,69 @@ export default function ProfileScreen() {
   const theme = role ? roleTheme[role] : roleTheme.student;
   const [isEditing, setIsEditing] = useState(false);
   const [fullName, setFullName] = useState(profile?.full_name ?? '');
+  const [phone, setPhone] = useState(profile?.phone ?? '');
+  const [selectedAvatar, setSelectedAvatar] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [isPickingImage, setIsPickingImage] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const cancelEditing = () => {
     setFullName(profile?.full_name ?? '');
+    setPhone(profile?.phone ?? '');
+    setSelectedAvatar(null);
     setErrorMessage(null);
     setSuccessMessage(null);
     setIsEditing(false);
   };
 
+  const beginEditing = () => {
+    setFullName(profile?.full_name ?? '');
+    setPhone(profile?.phone ?? '');
+    setSelectedAvatar(null);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setIsEditing(true);
+  };
+
+  const pickAvatar = async () => {
+    setIsPickingImage(true);
+    setErrorMessage(null);
+
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setErrorMessage('TutorApp cần quyền truy cập thư viện ảnh để chọn ảnh đại diện.');
+      setIsPickingImage(false);
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.8,
+      base64: true,
+    });
+
+    setIsPickingImage(false);
+    if (result.canceled) return;
+
+    const asset = result.assets[0];
+    if (asset.fileSize && asset.fileSize > 5 * 1024 * 1024) {
+      setErrorMessage('Ảnh đại diện không được lớn hơn 5 MB.');
+      return;
+    }
+    if (!asset.base64) {
+      setErrorMessage('Không thể đọc ảnh đã chọn. Vui lòng thử một ảnh khác.');
+      return;
+    }
+
+    setSelectedAvatar(asset);
+  };
+
   const saveProfile = async () => {
     const normalizedName = fullName.trim();
+    const normalizedPhone = phone.trim().replace(/[\s.-]/g, '');
 
     if (!profile) {
       setErrorMessage('Không tìm thấy hồ sơ để cập nhật.');
@@ -67,14 +119,44 @@ export default function ProfileScreen() {
       setErrorMessage('Họ và tên phải có ít nhất 2 ký tự.');
       return;
     }
+    if (normalizedPhone && !/^\+?\d{9,15}$/.test(normalizedPhone)) {
+      setErrorMessage('Số điện thoại cần có từ 9 đến 15 chữ số và chỉ có thể bắt đầu bằng dấu +.');
+      return;
+    }
 
     setIsSaving(true);
     setErrorMessage(null);
     setSuccessMessage(null);
 
+    let nextAvatarUrl = profile.avatar_url;
+
+    if (selectedAvatar?.base64) {
+      const avatarPath = `${profile.id}/avatar`;
+      const { error: uploadError } = await supabase.storage
+        .from('avatars')
+        .upload(avatarPath, decode(selectedAvatar.base64), {
+          cacheControl: '3600',
+          contentType: selectedAvatar.mimeType ?? 'image/jpeg',
+          upsert: true,
+        });
+
+      if (uploadError) {
+        setErrorMessage('Không thể tải ảnh đại diện lên. Hãy kiểm tra bucket avatars và quyền RLS.');
+        setIsSaving(false);
+        return;
+      }
+
+      const { data: publicUrlData } = supabase.storage.from('avatars').getPublicUrl(avatarPath);
+      nextAvatarUrl = `${publicUrlData.publicUrl}?v=${Date.now()}`;
+    }
+
     const { error } = await supabase
       .from('profiles')
-      .update({ full_name: normalizedName })
+      .update({
+        full_name: normalizedName,
+        phone: normalizedPhone || null,
+        avatar_url: nextAvatarUrl,
+      })
       .eq('id', profile.id);
 
     if (error) {
@@ -84,6 +166,7 @@ export default function ProfileScreen() {
     }
 
     await refreshProfile();
+    setSelectedAvatar(null);
     setIsSaving(false);
     setIsEditing(false);
     setSuccessMessage('Đã cập nhật hồ sơ thành công.');
@@ -110,16 +193,36 @@ export default function ProfileScreen() {
           </View>
 
           <View style={[styles.profileHero, { backgroundColor: theme.softAccent }]}>
-            <View style={[styles.avatarFrame, { borderColor: theme.accent }]}>
-              {profile?.avatar_url ? (
-                <Image
-                  accessibilityLabel="Ảnh đại diện"
-                  source={{ uri: profile.avatar_url }}
-                  style={styles.avatarImage}
-                />
-              ) : (
-                <Text style={[styles.avatarLetter, { color: theme.accent }]}>{avatarLetter}</Text>
-              )}
+            <View style={styles.avatarColumn}>
+              <View style={[styles.avatarFrame, { borderColor: theme.accent }]}>
+                {selectedAvatar?.uri || profile?.avatar_url ? (
+                  <Image
+                    accessibilityLabel="Ảnh đại diện"
+                    source={{ uri: selectedAvatar?.uri ?? profile?.avatar_url ?? '' }}
+                    style={styles.avatarImage}
+                  />
+                ) : (
+                  <Text style={[styles.avatarLetter, { color: theme.accent }]}>{avatarLetter}</Text>
+                )}
+              </View>
+              {isEditing ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={isSaving || isPickingImage}
+                  onPress={() => void pickAvatar()}
+                  style={({ pressed }) => [
+                    styles.avatarButton,
+                    { backgroundColor: theme.accent },
+                    pressed && styles.pressed,
+                    (isSaving || isPickingImage) && styles.disabled,
+                  ]}>
+                  {isPickingImage ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <Text style={styles.avatarButtonText}>Chọn ảnh</Text>
+                  )}
+                </Pressable>
+              ) : null}
             </View>
             <View style={styles.heroIdentity}>
               <View style={[styles.roleBadge, { backgroundColor: theme.accent }]}>
@@ -144,10 +247,7 @@ export default function ProfileScreen() {
                 {!isEditing ? (
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => {
-                      setSuccessMessage(null);
-                      setIsEditing(true);
-                    }}
+                    onPress={beginEditing}
                     style={({ pressed }) => [
                       styles.editButton,
                       { borderColor: theme.accent },
@@ -175,6 +275,27 @@ export default function ProfileScreen() {
                   ) : (
                     <View style={styles.readOnlyField}>
                       <Text style={styles.fieldValue}>{profile?.full_name || 'Chưa cập nhật'}</Text>
+                    </View>
+                  )}
+                </View>
+
+                <View style={styles.field}>
+                  <Text style={styles.fieldLabel}>Số điện thoại</Text>
+                  {isEditing ? (
+                    <TextInput
+                      accessibilityLabel="Số điện thoại"
+                      editable={!isSaving}
+                      keyboardType="phone-pad"
+                      maxLength={18}
+                      onChangeText={setPhone}
+                      placeholder="Ví dụ: 0912345678"
+                      placeholderTextColor="#98A2B3"
+                      style={[styles.input, { borderColor: theme.accent }]}
+                      value={phone}
+                    />
+                  ) : (
+                    <View style={styles.readOnlyField}>
+                      <Text style={styles.fieldValue}>{profile?.phone || 'Chưa cập nhật'}</Text>
                     </View>
                   )}
                 </View>
@@ -256,8 +377,8 @@ export default function ProfileScreen() {
               <View style={[styles.noteCard, { backgroundColor: theme.softAccent }]}>
                 <Text style={[styles.noteIcon, { color: theme.accent }]}>✓</Text>
                 <View style={styles.noteCopy}>
-                  <Text style={styles.noteTitle}>Hồ sơ đã kết nối</Text>
-                  <Text style={styles.noteText}>Thông tin được đồng bộ trực tiếp với Supabase.</Text>
+                  <Text style={styles.noteTitle}>Hồ sơ đã xác thực</Text>
+                  <Text style={styles.noteText}>Thông tin đã được bảo đảm.</Text>
                 </View>
               </View>
             </View>
@@ -288,12 +409,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 18,
     borderRadius: 26, padding: 24, borderWidth: 1, borderColor: 'rgba(16, 24, 40, 0.06)',
   },
+  avatarColumn: { alignItems: 'center', gap: 9 },
   avatarFrame: {
     width: 94, height: 94, borderRadius: 30, borderWidth: 3,
     alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', overflow: 'hidden',
   },
   avatarImage: { width: '100%', height: '100%' },
   avatarLetter: { fontSize: 36, fontWeight: '900' },
+  avatarButton: { minWidth: 94, minHeight: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 11, paddingHorizontal: 11 },
+  avatarButtonText: { color: '#FFFFFF', fontSize: 11, fontWeight: '900' },
   heroIdentity: { flex: 1, minWidth: 190, alignItems: 'flex-start', gap: 6 },
   roleBadge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   roleBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },

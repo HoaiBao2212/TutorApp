@@ -12,8 +12,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/context/auth-context';
-import { supabase } from '@/lib/supabase';
-import type { TeachingMode, TutorProfile } from '@/types/auth';
+import {
+  fromDatabaseTeachingMode,
+  getTutorProfile,
+  upsertTutorProfile,
+} from '@/lib/tutor-profiles';
+import type { TeachingMode } from '@/types/auth';
 
 const ACCENT = '#D97706';
 const SOFT_ACCENT = '#FFFBEB';
@@ -53,7 +57,6 @@ export default function CompleteTutorProfileScreen() {
   const [isLoading, setIsLoading] = useState(Boolean(profile));
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const profileId = profile?.id;
@@ -65,13 +68,7 @@ export default function CompleteTutorProfileScreen() {
     let isMounted = true;
 
     const loadTutorProfile = async () => {
-      const { data, error } = await supabase
-        .from('tutor_profiles')
-        .select(
-          'user_id, headline, bio, subjects, teaching_levels, teaching_modes, years_experience, hourly_rate, city, education, created_at, updated_at',
-        )
-        .eq('user_id', profileId)
-        .maybeSingle();
+      const { data, error } = await getTutorProfile(profileId);
 
       if (!isMounted) {
         return;
@@ -82,16 +79,15 @@ export default function CompleteTutorProfileScreen() {
           'Không thể đọc hồ sơ gia sư. Hãy chạy migration tutor_profiles trong Supabase.',
         );
       } else if (data) {
-        const tutorProfile = data as TutorProfile;
-        setHeadline(tutorProfile.headline);
-        setBio(tutorProfile.bio);
-        setSubjects(tutorProfile.subjects);
-        setLevels(tutorProfile.teaching_levels);
-        setModes(tutorProfile.teaching_modes);
-        setExperience(String(tutorProfile.years_experience));
-        setHourlyRate(String(tutorProfile.hourly_rate));
-        setCity(tutorProfile.city);
-        setEducation(tutorProfile.education);
+        setHeadline(data.headline);
+        setBio(data.bio ?? '');
+        setSubjects(data.subjects);
+        setLevels(data.teaching_levels);
+        setModes(fromDatabaseTeachingMode(data.teaching_mode));
+        setExperience(String(data.experience_years));
+        setHourlyRate(String(data.hourly_rate));
+        setCity(data.location ?? '');
+        setEducation(data.education ?? '');
       }
 
       setIsLoading(false);
@@ -124,7 +120,6 @@ export default function CompleteTutorProfileScreen() {
     const rate = Number(hourlyRate);
 
     setErrorMessage(null);
-    setSuccessMessage(null);
 
     if (!profile) {
       setErrorMessage('Không tìm thấy tài khoản gia sư.');
@@ -165,21 +160,17 @@ export default function CompleteTutorProfileScreen() {
 
     setIsSaving(true);
 
-    const { error } = await supabase.from('tutor_profiles').upsert(
-      {
-        user_id: profile.id,
+    const { error } = await upsertTutorProfile(profile.id, {
         headline: headline.trim(),
         bio: bio.trim(),
         subjects,
-        teaching_levels: levels,
-        teaching_modes: modes,
-        years_experience: yearsExperience,
-        hourly_rate: rate,
-        city: city.trim(),
+        teachingLevels: levels,
+        teachingModes: modes,
+        experienceYears: yearsExperience,
+        hourlyRate: rate,
+        location: city.trim(),
         education: education.trim(),
-      },
-      { onConflict: 'user_id' },
-    );
+    });
 
     setIsSaving(false);
 
@@ -190,7 +181,7 @@ export default function CompleteTutorProfileScreen() {
       return;
     }
 
-    setSuccessMessage('Hồ sơ gia sư đã được lưu thành công.');
+    router.replace('/tutor/profile');
   };
 
   if (isLoading) {
@@ -213,7 +204,7 @@ export default function CompleteTutorProfileScreen() {
             <Pressable
               accessibilityLabel="Quay lại trang chính gia sư"
               accessibilityRole="button"
-              onPress={() => router.replace('/tutor')}
+              onPress={() => router.replace('/tutor/profile')}
               style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
               <Text style={styles.backIcon}>‹</Text>
             </Pressable>
@@ -433,9 +424,9 @@ export default function CompleteTutorProfileScreen() {
                     </View>
                   </View>
                   <View style={[styles.field, styles.flexField]}>
-                    <Text style={styles.label}>Khu vực dạy trực tiếp</Text>
+                    <Text style={styles.label}>Khu vực</Text>
                     <TextInput
-                      accessibilityLabel="Khu vực dạy trực tiếp"
+                      accessibilityLabel="Khu vực"
                       editable={!isSaving}
                       onChangeText={setCity}
                       placeholder="Ví dụ: Quận 1, TP.HCM"
@@ -453,19 +444,13 @@ export default function CompleteTutorProfileScreen() {
                 </View>
               ) : null}
 
-              {successMessage ? (
-                <View accessibilityLiveRegion="polite" style={styles.successBox}>
-                  <Text style={styles.successText}>{successMessage}</Text>
-                </View>
-              ) : null}
-
               <View style={styles.actions}>
                 <Pressable
                   accessibilityRole="button"
                   disabled={isSaving}
-                  onPress={() => router.replace('/tutor')}
+                  onPress={() => router.replace('/tutor/profile')}
                   style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}>
-                  <Text style={styles.cancelButtonText}>Để sau</Text>
+                  <Text style={styles.cancelButtonText}>Hủy chỉnh sửa</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
@@ -638,11 +623,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF3F2', padding: 13,
   },
   errorText: { color: '#B42318', fontSize: 12, lineHeight: 18 },
-  successBox: {
-    borderRadius: 13, borderWidth: 1, borderColor: '#ABEFC6',
-    backgroundColor: '#ECFDF3', padding: 13,
-  },
-  successText: { color: '#067647', fontSize: 12, lineHeight: 18 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 10 },
   cancelButton: {
     minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 14,

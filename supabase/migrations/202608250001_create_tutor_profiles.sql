@@ -1,60 +1,78 @@
+do $$
+begin
+  create type public.teaching_mode as enum ('online', 'offline', 'hybrid');
+exception
+  when duplicate_object then null;
+end
+$$;
+
 create table if not exists public.tutor_profiles (
-  user_id uuid primary key references public.profiles(id) on delete cascade,
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null unique references public.profiles(id) on delete cascade,
   headline text not null default '',
-  bio text not null default '',
+  bio text,
+  education text,
+  qualifications text,
   subjects text[] not null default '{}',
   teaching_levels text[] not null default '{}',
-  teaching_modes text[] not null default '{}',
-  years_experience integer not null default 0
-    check (years_experience between 0 and 60),
-  hourly_rate integer not null default 0
-    check (hourly_rate between 0 and 100000000),
-  city text not null default '',
-  education text not null default '',
+  experience_years smallint not null default 0,
+  hourly_rate numeric not null default 0,
+  teaching_mode public.teaching_mode not null default 'online',
+  location text,
+  availability jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint tutor_profiles_teaching_modes_check
-    check (teaching_modes <@ array['online', 'in_person']::text[])
+  constraint tutor_profiles_experience_years_check
+    check (experience_years between 0 and 60),
+  constraint tutor_profiles_hourly_rate_check
+    check (hourly_rate between 0 and 100000000)
 );
+
+-- Align older TutorApp databases without replacing or deleting existing data.
+alter table public.tutor_profiles
+  add column if not exists headline text not null default '',
+  add column if not exists subjects text[] not null default '{}',
+  add column if not exists teaching_levels text[] not null default '{}';
+
+create index if not exists tutor_profiles_subjects_idx
+  on public.tutor_profiles using gin (subjects);
+
+create index if not exists tutor_profiles_teaching_levels_idx
+  on public.tutor_profiles using gin (teaching_levels);
 
 alter table public.tutor_profiles enable row level security;
 
+-- Remove legacy/duplicate policy names before installing one canonical policy set.
 drop policy if exists "Authenticated users can view tutor profiles" on public.tutor_profiles;
-create policy "Authenticated users can view tutor profiles"
+drop policy if exists "Tutors can create their own tutor profile" on public.tutor_profiles;
+drop policy if exists "Tutors can update their own tutor profile" on public.tutor_profiles;
+drop policy if exists tutor_profiles_select_authenticated on public.tutor_profiles;
+drop policy if exists tutor_profiles_insert_own on public.tutor_profiles;
+drop policy if exists tutor_profiles_update_own on public.tutor_profiles;
+
+create policy tutor_profiles_select_authenticated
   on public.tutor_profiles
   for select
   to authenticated
   using (true);
 
-drop policy if exists "Tutors can create their own tutor profile" on public.tutor_profiles;
-create policy "Tutors can create their own tutor profile"
+create policy tutor_profiles_insert_own
   on public.tutor_profiles
   for insert
   to authenticated
   with check (
-    auth.uid() = user_id
-    and exists (
-      select 1
-      from public.profiles
-      where profiles.id = auth.uid()
-        and profiles.role = 'tutor'
-    )
+    user_id = (select auth.uid())
+    and public.has_role('tutor'::public.user_role)
   );
 
-drop policy if exists "Tutors can update their own tutor profile" on public.tutor_profiles;
-create policy "Tutors can update their own tutor profile"
+create policy tutor_profiles_update_own
   on public.tutor_profiles
   for update
   to authenticated
-  using (auth.uid() = user_id)
+  using (user_id = (select auth.uid()))
   with check (
-    auth.uid() = user_id
-    and exists (
-      select 1
-      from public.profiles
-      where profiles.id = auth.uid()
-        and profiles.role = 'tutor'
-    )
+    user_id = (select auth.uid())
+    and public.has_role('tutor'::public.user_role)
   );
 
 create or replace function public.set_tutor_profile_updated_at()

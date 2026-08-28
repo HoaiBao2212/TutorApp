@@ -1,20 +1,24 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, type Href, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { MonthCalendar } from '@/components/month-calendar';
+import { UserAvatar } from '@/components/user-avatar';
 import { useAuth } from '@/context/auth-context';
-import type { UserRole } from '@/types/auth';
+import { listAcceptedLearningRequests } from '@/lib/learning-requests';
+import type { LearningRequest, UserRole } from '@/types/auth';
 
 type RoleHomeProps = { role: UserRole };
+
+const TUTOR_DIRECTORY_ROUTE = '/tutors' as Href;
 
 const roleContent = {
   student: {
     badge: 'HỌC SINH',
     title: 'Sẵn sàng tìm gia sư?',
-    description: 'Khám phá gia sư phù hợp với môn học, lịch học và ngân sách của bạn.',
-    action: 'Tìm gia sư',
+    description: 'Khám phá các lớp đang mở và gửi đơn ứng tuyển tới gia sư phù hợp.',
+    action: 'Xem lớp đang mở',
     calendarTitle: 'Lịch học của bạn',
     metricLabel: 'Buổi học hôm nay',
     accent: '#2563EB',
@@ -23,8 +27,8 @@ const roleContent = {
   tutor: {
     badge: 'GIA SƯ',
     title: 'Sẵn sàng chia sẻ kiến thức?',
-    description: 'Hoàn thiện hồ sơ, đăng lớp mới và quản lý yêu cầu học từ học sinh.',
-    action: 'Hoàn thiện hồ sơ',
+    description: 'Theo dõi các lớp dạy học và kết nối với học sinh phù hợp với bạn.',
+    action: 'Đến lớp của bạn',
     calendarTitle: 'Lịch dạy của bạn',
     metricLabel: 'Buổi dạy hôm nay',
     accent: '#D97706',
@@ -32,11 +36,49 @@ const roleContent = {
   },
 } as const;
 
+function isSameDay(left: Date, right: Date) {
+  return left.getFullYear() === right.getFullYear()
+    && left.getMonth() === right.getMonth()
+    && left.getDate() === right.getDate();
+}
+
 export function RoleHome({ role }: RoleHomeProps) {
   const { profile, session, signOut } = useAuth();
   const content = roleContent[role];
   const [activeTab, setActiveTab] = useState<'home' | 'calendar'>('home');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [calendarEvents, setCalendarEvents] = useState<LearningRequest[]>([]);
+  const [isCalendarLoading, setIsCalendarLoading] = useState(true);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
+  const today = useMemo(() => new Date(), []);
+  const todayEventCount = useMemo(
+    () => calendarEvents.filter((event) => (
+      isSameDay(new Date(event.preferred_starts_at), today)
+    )).length,
+    [calendarEvents, today],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      let isActive = true;
+      if (!profile) return undefined;
+
+      listAcceptedLearningRequests(profile.id, role).then(({ data, error }) => {
+        if (!isActive) return;
+        if (error) {
+          setCalendarError('Không thể tải các buổi học đã được chấp nhận.');
+        } else {
+          setCalendarEvents(data);
+          setCalendarError(null);
+        }
+        setIsCalendarLoading(false);
+      });
+
+      return () => {
+        isActive = false;
+      };
+    }, [profile, role]),
+  );
 
   const selectTab = (tab: 'home' | 'calendar') => {
     setActiveTab(tab);
@@ -105,6 +147,56 @@ export function RoleHome({ role }: RoleHomeProps) {
                     accessibilityRole="menuitem"
                     onPress={() => {
                       setIsMenuOpen(false);
+                      router.push('/posts');
+                    }}
+                    style={({ pressed }) => [
+                      styles.dropdownItem,
+                      pressed && styles.dropdownItemPressed,
+                    ]}>
+                    <Text style={[styles.dropdownIcon, { color: content.accent }]}>▤</Text>
+                    <Text style={styles.dropdownItemText}>Tin dạy học</Text>
+                  </Pressable>
+
+                  {role === 'student' ? (
+                    <Pressable
+                      accessibilityRole="menuitem"
+                      onPress={() => {
+                        setIsMenuOpen(false);
+                        router.push(TUTOR_DIRECTORY_ROUTE);
+                      }}
+                      style={({ pressed }) => [
+                        styles.dropdownItem,
+                        pressed && styles.dropdownItemPressed,
+                      ]}>
+                      <Text style={[styles.dropdownIcon, { color: content.accent }]}>⌕</Text>
+                      <Text style={styles.dropdownItemText}>Tìm gia sư</Text>
+                    </Pressable>
+                  ) : null}
+
+                  <Pressable
+                    accessibilityRole="menuitem"
+                    onPress={() => {
+                      setIsMenuOpen(false);
+                      if (role === 'tutor') {
+                        router.push('/tutor/requests');
+                      } else {
+                        router.push('/student/requests');
+                      }
+                    }}
+                    style={({ pressed }) => [
+                      styles.dropdownItem,
+                      pressed && styles.dropdownItemPressed,
+                    ]}>
+                    <Text style={[styles.dropdownIcon, { color: content.accent }]}>◎</Text>
+                    <Text style={styles.dropdownItemText}>
+                      {role === 'tutor' ? 'Đơn ứng tuyển' : 'Đơn của tôi'}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="menuitem"
+                    onPress={() => {
+                      setIsMenuOpen(false);
                       router.push('/profile');
                     }}
                     style={({ pressed }) => [
@@ -120,14 +212,14 @@ export function RoleHome({ role }: RoleHomeProps) {
                       accessibilityRole="menuitem"
                       onPress={() => {
                         setIsMenuOpen(false);
-                        router.push('/tutor/complete-profile');
+                        router.push('/tutor/profile');
                       }}
                       style={({ pressed }) => [
                         styles.dropdownItem,
                         pressed && styles.dropdownItemPressed,
                       ]}>
                       <Text style={[styles.dropdownIcon, { color: content.accent }]}>◆</Text>
-                      <Text style={styles.dropdownItemText}>Hoàn thiện hồ sơ</Text>
+                      <Text style={styles.dropdownItemText}>Lý lịch gia sư</Text>
                     </Pressable>
                   ) : null}
 
@@ -154,11 +246,15 @@ export function RoleHome({ role }: RoleHomeProps) {
                 </Text>
                 <Text numberOfLines={1} style={styles.email}>{session?.user.email}</Text>
               </View>
-              <View style={[styles.avatar, { backgroundColor: content.softAccent }]}>
-                <Text style={[styles.avatarText, { color: content.accent }]}>
-                  {profile?.full_name.trim().charAt(0).toUpperCase() || 'U'}
-                </Text>
-              </View>
+              <UserAvatar
+                backgroundColor={content.softAccent}
+                borderRadius={15}
+                fontSize={20}
+                name={profile?.full_name}
+                size={46}
+                textColor={content.accent}
+                uri={profile?.avatar_url}
+              />
             </View>
           </View>
 
@@ -175,11 +271,7 @@ export function RoleHome({ role }: RoleHomeProps) {
                   <Text style={styles.description}>{content.description}</Text>
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => {
-                      if (role === 'tutor') {
-                        router.push('/tutor/complete-profile');
-                      }
-                    }}
+                    onPress={() => router.push('/posts')}
                     style={({ pressed }) => [
                       styles.primaryButton,
                       { backgroundColor: content.accent },
@@ -190,10 +282,14 @@ export function RoleHome({ role }: RoleHomeProps) {
                 </View>
 
                 <View style={[styles.metricCard, { backgroundColor: content.softAccent }]}>
-                  <Text style={[styles.metricValue, { color: content.accent }]}>0</Text>
+                  <Text style={[styles.metricValue, { color: content.accent }]}>
+                    {isCalendarLoading ? '–' : todayEventCount}
+                  </Text>
                   <Text style={styles.metricLabel}>{content.metricLabel}</Text>
                   <View style={[styles.metricDivider, { backgroundColor: content.accent }]} />
-                  <Text style={styles.metricHint}>Lịch của bạn đang trống</Text>
+                  <Text style={styles.metricHint}>
+                    {todayEventCount > 0 ? 'Chọn ngày hôm nay để xem chi tiết' : 'Chưa có lịch học hôm nay'}
+                  </Text>
                 </View>
               </View>
 
@@ -221,13 +317,34 @@ export function RoleHome({ role }: RoleHomeProps) {
 
           <MonthCalendar
             accent={content.accent}
+            events={calendarEvents}
+            isLoading={isCalendarLoading}
+            onEventPress={(event) => router.push({
+              pathname: '/posts/[id]',
+              params: { id: event.teaching_post_id },
+            })}
             softAccent={content.softAccent}
             title={content.calendarTitle}
+            viewerRole={role}
           />
 
-          <View style={styles.roleCard}>
-            <Text style={styles.roleCardLabel}>Vai trò từ cơ sở dữ liệu</Text>
-            <Text style={[styles.roleValue, { color: content.accent }]}>{role}</Text>
+          {calendarError ? (
+            <View style={styles.calendarErrorBox}>
+              <Text style={styles.calendarErrorText}>{calendarError}</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.footer}>
+            <View style={styles.footerDivider} />
+            <View style={styles.footerContent}>
+              <Text style={styles.footerBrand}>TutorApp</Text>
+              <Text style={styles.footerText}>
+                Bạn đang sử dụng với vai trò{' '}
+                <Text style={[styles.footerRole, { color: content.accent }]}>
+                  {role === 'tutor' ? 'Gia sư' : 'Học sinh'}
+                </Text>
+              </Text>
+            </View>
           </View>
         </View>
       </ScrollView>
@@ -278,11 +395,6 @@ const styles = StyleSheet.create({
   signOutItemText: { flex: 1, color: '#D92D20', fontSize: 14, fontWeight: '800' },
   signOutItemPressed: { backgroundColor: '#FEF3F2' },
   header: { flexDirection: 'row', alignItems: 'center', gap: 11, maxWidth: 260 },
-  avatar: {
-    width: 46, height: 46, borderRadius: 15,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  avatarText: { fontSize: 20, fontWeight: '800' },
   identity: { flexShrink: 1, gap: 2, alignItems: 'flex-end' },
   name: { color: '#101828', fontSize: 15, fontWeight: '800' },
   email: { color: '#667085', fontSize: 13 },
@@ -325,10 +437,15 @@ const styles = StyleSheet.create({
   calendarIntro: { gap: 5, paddingTop: 4 },
   calendarIntroTitle: { color: '#101828', fontSize: 26, fontWeight: '900' },
   calendarIntroText: { color: '#667085', fontSize: 14, lineHeight: 21 },
-  roleCard: {
-    width: '100%', backgroundColor: '#FFFFFF', borderRadius: 16,
-    borderWidth: 1, borderColor: '#EAECF0', padding: 16, gap: 4,
+  calendarErrorBox: { borderRadius: 13, borderWidth: 1, borderColor: '#FECDCA', backgroundColor: '#FEF3F2', padding: 12 },
+  calendarErrorText: { color: '#B42318', fontSize: 11, lineHeight: 17 },
+  footer: { width: '100%', paddingTop: 2 },
+  footerDivider: { height: 1, backgroundColor: '#E4E7EC' },
+  footerContent: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    flexWrap: 'wrap', gap: 8, paddingHorizontal: 4, paddingTop: 17, paddingBottom: 4,
   },
-  roleCardLabel: { color: '#667085', fontSize: 13 },
-  roleValue: { fontSize: 16, fontWeight: '800' },
+  footerBrand: { color: '#344054', fontSize: 13, fontWeight: '900' },
+  footerText: { color: '#667085', fontSize: 11, lineHeight: 17 },
+  footerRole: { fontWeight: '900' },
 });

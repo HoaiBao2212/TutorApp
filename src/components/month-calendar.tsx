@@ -1,10 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import type { LearningRequest, UserRole } from '@/types/auth';
+
 type MonthCalendarProps = {
   accent: string;
   softAccent: string;
   title: string;
+  events: LearningRequest[];
+  viewerRole: UserRole;
+  isLoading?: boolean;
+  onEventPress?: (event: LearningRequest) => void;
 };
 
 const weekDays = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -47,13 +53,33 @@ function formatSelectedDate(date: Date) {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
-export function MonthCalendar({ accent, softAccent, title }: MonthCalendarProps) {
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(value));
+}
+
+export function MonthCalendar({
+  accent,
+  softAccent,
+  title,
+  events,
+  viewerRole,
+  isLoading = false,
+  onEventPress,
+}: MonthCalendarProps) {
   const today = useMemo(() => new Date(), []);
   const [visibleMonth, setVisibleMonth] = useState(
     () => new Date(today.getFullYear(), today.getMonth(), 1),
   );
   const [selectedDate, setSelectedDate] = useState(today);
   const days = useMemo(() => createMonthDays(visibleMonth), [visibleMonth]);
+  const selectedEvents = useMemo(
+    () => events.filter((event) => isSameDay(new Date(event.preferred_starts_at), selectedDate)),
+    [events, selectedDate],
+  );
 
   const changeMonth = (offset: number) => {
     const nextMonth = new Date(
@@ -133,6 +159,9 @@ export function MonthCalendar({ accent, softAccent, title }: MonthCalendarProps)
           {days.map((date, index) => {
             const selected = date ? isSameDay(date, selectedDate) : false;
             const currentDay = date ? isSameDay(date, today) : false;
+            const eventCount = date
+              ? events.filter((event) => isSameDay(new Date(event.preferred_starts_at), date)).length
+              : 0;
 
             return (
               <View key={date?.toDateString() ?? `empty-${index}`} style={styles.dayCell}>
@@ -156,14 +185,28 @@ export function MonthCalendar({ accent, softAccent, title }: MonthCalendarProps)
                       ]}>
                       {date.getDate()}
                     </Text>
-                    {currentDay ? (
-                      <View
-                        style={[
-                          styles.todayDot,
+                    <View style={styles.dayMarkers}>
+                      {eventCount > 0 ? (
+                        <View style={[
+                          styles.eventBadge,
                           { backgroundColor: selected ? '#FFFFFF' : accent },
-                        ]}
-                      />
-                    ) : null}
+                        ]}>
+                          <Text style={[
+                            styles.eventBadgeText,
+                            { color: selected ? accent : '#FFFFFF' },
+                          ]}>
+                            {eventCount}
+                          </Text>
+                        </View>
+                      ) : currentDay ? (
+                        <View
+                          style={[
+                            styles.todayDot,
+                            { backgroundColor: selected ? '#FFFFFF' : accent },
+                          ]}
+                        />
+                      ) : null}
+                    </View>
                   </Pressable>
                 ) : null}
               </View>
@@ -172,14 +215,60 @@ export function MonthCalendar({ accent, softAccent, title }: MonthCalendarProps)
         </View>
 
         <View style={styles.selectedCard}>
-          <View style={[styles.dateIcon, { backgroundColor: softAccent }]}>
-            <Text style={[styles.dateIconDay, { color: accent }]}>{selectedDate.getDate()}</Text>
-            <Text style={[styles.dateIconMonth, { color: accent }]}>TH{selectedDate.getMonth() + 1}</Text>
+          <View style={styles.selectedHeader}>
+            <View style={[styles.dateIcon, { backgroundColor: softAccent }]}>
+              <Text style={[styles.dateIconDay, { color: accent }]}>{selectedDate.getDate()}</Text>
+              <Text style={[styles.dateIconMonth, { color: accent }]}>TH{selectedDate.getMonth() + 1}</Text>
+            </View>
+            <View style={styles.selectedCopy}>
+              <Text style={styles.selectedDate}>{formatSelectedDate(selectedDate)}</Text>
+              <Text style={styles.scheduleSummary}>
+                {selectedEvents.length > 0
+                  ? `${selectedEvents.length} buổi học đã được xác nhận`
+                  : 'Chưa có buổi học nào trong ngày này.'}
+              </Text>
+            </View>
           </View>
-          <View style={styles.selectedCopy}>
-            <Text style={styles.selectedDate}>{formatSelectedDate(selectedDate)}</Text>
-            <Text style={styles.emptySchedule}>Chưa có buổi học nào trong ngày này.</Text>
-          </View>
+
+          {isLoading ? (
+            <Text style={styles.loadingText}>Đang tải lịch học...</Text>
+          ) : selectedEvents.length > 0 ? (
+            <View style={styles.eventList}>
+              {selectedEvents.map((event) => {
+                const counterpart = viewerRole === 'tutor' ? event.student : event.tutor;
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    key={event.id}
+                    onPress={() => onEventPress?.(event)}
+                    style={({ pressed }) => [
+                      styles.eventCard,
+                      { borderLeftColor: accent },
+                      pressed && styles.pressed,
+                    ]}>
+                    <View style={styles.eventTimeBox}>
+                      <Text style={[styles.eventStartTime, { color: accent }]}>
+                        {formatTime(event.preferred_starts_at)}
+                      </Text>
+                      <Text style={styles.eventEndTime}>– {formatTime(event.preferred_ends_at)}</Text>
+                    </View>
+                    <View style={styles.eventCopy}>
+                      <Text numberOfLines={1} style={styles.eventTitle}>
+                        {event.teaching_post?.title || 'Lớp học'}
+                      </Text>
+                      <Text numberOfLines={1} style={styles.eventMeta}>
+                        {event.subject?.name || 'Môn học'} · {counterpart?.full_name || (viewerRole === 'tutor' ? 'Học sinh' : 'Gia sư')}
+                      </Text>
+                      <Text numberOfLines={1} style={styles.eventLocation}>
+                        {event.teaching_mode === 'online' ? 'Trực tuyến' : event.location || 'Địa điểm sẽ trao đổi'}
+                      </Text>
+                    </View>
+                    <Text style={[styles.eventArrow, { color: accent }]}>›</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
         </View>
       </View>
     </View>
@@ -274,16 +363,18 @@ const styles = StyleSheet.create({
   },
   dayText: { color: '#344054', fontSize: 13, fontWeight: '600' },
   selectedDayText: { color: '#FFFFFF', fontWeight: '800' },
+  dayMarkers: { minHeight: 11, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+  eventBadge: { minWidth: 14, height: 11, alignItems: 'center', justifyContent: 'center', borderRadius: 6, paddingHorizontal: 3 },
+  eventBadgeText: { fontSize: 7, lineHeight: 9, fontWeight: '900' },
   todayDot: { width: 4, height: 4, borderRadius: 2, marginTop: 2 },
   selectedCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 12,
     marginTop: 16,
     paddingTop: 16,
     borderTopWidth: 1,
     borderTopColor: '#EAECF0',
   },
+  selectedHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   dateIcon: {
     width: 52,
     height: 52,
@@ -295,6 +386,17 @@ const styles = StyleSheet.create({
   dateIconMonth: { fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
   selectedCopy: { flex: 1, gap: 3 },
   selectedDate: { color: '#101828', fontSize: 13, fontWeight: '800' },
-  emptySchedule: { color: '#667085', fontSize: 12, lineHeight: 18 },
+  scheduleSummary: { color: '#667085', fontSize: 12, lineHeight: 18 },
+  loadingText: { color: '#667085', fontSize: 11, paddingVertical: 8 },
+  eventList: { gap: 8 },
+  eventCard: { minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 11, borderRadius: 13, borderWidth: 1, borderColor: '#EAECF0', borderLeftWidth: 4, backgroundColor: '#F9FAFB', padding: 11 },
+  eventTimeBox: { width: 62, alignItems: 'center', gap: 2 },
+  eventStartTime: { fontSize: 13, fontWeight: '900' },
+  eventEndTime: { color: '#667085', fontSize: 9, fontWeight: '700' },
+  eventCopy: { flex: 1, gap: 2 },
+  eventTitle: { color: '#101828', fontSize: 12, fontWeight: '900' },
+  eventMeta: { color: '#475467', fontSize: 10, fontWeight: '700' },
+  eventLocation: { color: '#98A2B3', fontSize: 9 },
+  eventArrow: { fontSize: 23, lineHeight: 25, fontWeight: '800' },
   pressed: { opacity: 0.72, transform: [{ scale: 0.98 }] },
 });
