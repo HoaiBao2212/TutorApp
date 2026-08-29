@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import type { LearningRequest, UserRole } from '@/types/auth';
+import type { LearningScheduleEvent, UserRole } from '@/types/auth';
 
 type MonthCalendarProps = {
   accent: string;
   softAccent: string;
   title: string;
-  events: LearningRequest[];
+  events: LearningScheduleEvent[];
   viewerRole: UserRole;
   isLoading?: boolean;
-  onEventPress?: (event: LearningRequest) => void;
+  onEventPress?: (event: LearningScheduleEvent) => void;
 };
 
 const weekDays = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -77,7 +77,7 @@ export function MonthCalendar({
   const [selectedDate, setSelectedDate] = useState(today);
   const days = useMemo(() => createMonthDays(visibleMonth), [visibleMonth]);
   const selectedEvents = useMemo(
-    () => events.filter((event) => isSameDay(new Date(event.preferred_starts_at), selectedDate)),
+    () => events.filter((event) => isSameDay(new Date(event.starts_at), selectedDate)),
     [events, selectedDate],
   );
 
@@ -160,7 +160,7 @@ export function MonthCalendar({
             const selected = date ? isSameDay(date, selectedDate) : false;
             const currentDay = date ? isSameDay(date, today) : false;
             const eventCount = date
-              ? events.filter((event) => isSameDay(new Date(event.preferred_starts_at), date)).length
+              ? events.filter((event) => isSameDay(new Date(event.starts_at), date)).length
               : 0;
 
             return (
@@ -248,9 +248,9 @@ export function MonthCalendar({
                     ]}>
                     <View style={styles.eventTimeBox}>
                       <Text style={[styles.eventStartTime, { color: accent }]}>
-                        {formatTime(event.preferred_starts_at)}
+                        {formatTime(event.starts_at)}
                       </Text>
-                      <Text style={styles.eventEndTime}>– {formatTime(event.preferred_ends_at)}</Text>
+                      <Text style={styles.eventEndTime}>– {formatTime(event.ends_at)}</Text>
                     </View>
                     <View style={styles.eventCopy}>
                       <Text numberOfLines={1} style={styles.eventTitle}>

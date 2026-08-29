@@ -62,7 +62,7 @@ export default function LoginScreen() {
           <View style={styles.content}>
             <View style={styles.brand}>
               <View style={styles.logo}>
-                <Text style={styles.logoText}>GS</Text>
+                <Text style={styles.logoText}>GT</Text>
               </View>
               <Text style={styles.brandName}>Gia Sư Kết Nối</Text>
               <Text style={styles.brandSubtitle}>
@@ -147,12 +147,7 @@ export default function LoginScreen() {
                 </Pressable>
               </View>
 
-              <View style={styles.roleNote}>
-                <Text style={styles.roleNoteIcon}>✓</Text>
-                <Text style={styles.roleNoteText}>
-                  Hệ thống sẽ tự nhận diện tài khoản học sinh hoặc gia sư.
-                </Text>
-              </View>
+
 
               <View style={styles.registerRow}>
                 <Text style={styles.registerPrompt}>Chưa có tài khoản?</Text>

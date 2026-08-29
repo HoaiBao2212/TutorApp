@@ -5,7 +5,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 type DateTimeFieldProps = {
   label: string;
   value: Date;
+  disabled?: boolean;
   minimumDate?: Date;
+  maximumDate?: Date;
+  mode?: 'date' | 'time' | 'datetime';
   accent: string;
   softAccent: string;
   expanded: boolean;
@@ -46,6 +49,18 @@ function formatDateTime(value: Date) {
   }).format(value);
 }
 
+function formatDate(value: Date) {
+  return new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(value);
+}
+
+function formatTime(value: Date) {
+  return `${String(value.getHours()).padStart(2, '0')}:${String(value.getMinutes()).padStart(2, '0')}`;
+}
+
 function monthLabel(value: Date) {
   const label = new Intl.DateTimeFormat('vi-VN', { month: 'long', year: 'numeric' }).format(value);
   return label.charAt(0).toUpperCase() + label.slice(1);
@@ -67,7 +82,10 @@ function calendarDays(month: Date) {
 export function DateTimeField({
   label,
   value,
+  disabled = false,
   minimumDate,
+  maximumDate,
+  mode = 'datetime',
   accent,
   softAccent,
   expanded,
@@ -78,15 +96,29 @@ export function DateTimeField({
     () => new Date(value.getFullYear(), value.getMonth(), 1),
   );
   const roundedMinimum = minimumDate ? roundUpToFiveMinutes(minimumDate) : null;
+  const roundedMaximum = maximumDate ? roundUpToFiveMinutes(maximumDate) : null;
   const minimumDay = roundedMinimum ? startOfDay(roundedMinimum) : null;
-  const availableHours = roundedMinimum && isSameDay(value, roundedMinimum)
-    ? hours.filter((hour) => hour >= roundedMinimum.getHours())
-    : hours;
-  const availableMinutes = roundedMinimum
-    && isSameDay(value, roundedMinimum)
-    && value.getHours() === roundedMinimum.getHours()
-    ? minutes.filter((minute) => minute >= roundedMinimum.getMinutes())
-    : minutes;
+  const maximumDay = maximumDate ? startOfDay(maximumDate) : null;
+  const availableHours = hours.filter((hour) => {
+    const afterMinimum = !roundedMinimum
+      || !isSameDay(value, roundedMinimum)
+      || hour >= roundedMinimum.getHours();
+    const beforeMaximum = !roundedMaximum
+      || !isSameDay(value, roundedMaximum)
+      || hour <= roundedMaximum.getHours();
+    return afterMinimum && beforeMaximum;
+  });
+  const availableMinutes = minutes.filter((minute) => {
+    const afterMinimum = !roundedMinimum
+      || !isSameDay(value, roundedMinimum)
+      || value.getHours() !== roundedMinimum.getHours()
+      || minute >= roundedMinimum.getMinutes();
+    const beforeMaximum = !roundedMaximum
+      || !isSameDay(value, roundedMaximum)
+      || value.getHours() !== roundedMaximum.getHours()
+      || minute <= roundedMaximum.getMinutes();
+    return afterMinimum && beforeMaximum;
+  });
 
   const selectDate = (date: Date) => {
     const nextValue = new Date(
@@ -96,13 +128,29 @@ export function DateTimeField({
       value.getHours(),
       value.getMinutes(),
     );
-    onChange(roundedMinimum && nextValue < roundedMinimum ? roundedMinimum : nextValue);
+    if (roundedMinimum && nextValue < roundedMinimum) {
+      onChange(roundedMinimum);
+      return;
+    }
+    if (maximumDate && nextValue > maximumDate) {
+      onChange(maximumDate);
+      return;
+    }
+    onChange(nextValue);
   };
 
   const selectTime = (hour: number, minute: number) => {
     const nextValue = new Date(value);
     nextValue.setHours(hour, minute, 0, 0);
-    onChange(roundedMinimum && nextValue < roundedMinimum ? roundedMinimum : nextValue);
+    if (roundedMinimum && nextValue < roundedMinimum) {
+      onChange(roundedMinimum);
+      return;
+    }
+    if (roundedMaximum && nextValue > roundedMaximum) {
+      onChange(roundedMaximum);
+      return;
+    }
+    onChange(nextValue);
   };
 
   const changeMonth = (offset: number) => {
@@ -114,26 +162,40 @@ export function DateTimeField({
       <Text style={styles.label}>{label}</Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ expanded }}
+        accessibilityState={{ disabled, expanded: disabled ? false : expanded }}
+        disabled={disabled}
         onPress={onToggle}
         style={({ pressed }) => [
           styles.trigger,
-          expanded && { borderColor: accent, backgroundColor: softAccent },
+          expanded && !disabled && { borderColor: accent, backgroundColor: softAccent },
+          disabled && styles.disabledTrigger,
           pressed && styles.pressed,
         ]}>
         <View style={[styles.calendarIcon, { backgroundColor: softAccent }]}>
           <Text style={[styles.calendarIconText, { color: accent }]}>▦</Text>
         </View>
         <View style={styles.triggerCopy}>
-          <Text style={styles.triggerValue}>{formatDateTime(value)}</Text>
-          <Text style={styles.triggerHint}>Nhấn để chọn ngày và giờ</Text>
+          <Text style={styles.triggerValue}>
+            {mode === 'date' ? formatDate(value) : mode === 'time' ? formatTime(value) : formatDateTime(value)}
+          </Text>
+          <Text style={styles.triggerHint}>
+            {disabled
+              ? 'Khung giờ do gia sư ấn định'
+              : mode === 'date'
+                ? 'Nhấn để chọn ngày'
+                : mode === 'time'
+                  ? 'Nhấn để chọn giờ'
+                  : 'Nhấn để chọn ngày và giờ'}
+          </Text>
         </View>
-        <Text style={[styles.chevron, { color: accent }]}>{expanded ? '⌃' : '⌄'}</Text>
+        <Text style={[styles.chevron, { color: disabled ? '#98A2B3' : accent }]}>
+          {disabled ? '●' : expanded ? '⌃' : '⌄'}
+        </Text>
       </Pressable>
 
-      {expanded ? (
+      {expanded && !disabled ? (
         <View style={styles.pickerPanel}>
-          <View style={styles.monthHeader}>
+          {mode !== 'time' ? <View style={styles.monthHeader}>
             <Pressable
               accessibilityLabel="Tháng trước"
               accessibilityRole="button"
@@ -149,15 +211,18 @@ export function DateTimeField({
               style={({ pressed }) => [styles.monthButton, pressed && styles.pressed]}>
               <Text style={styles.monthArrow}>›</Text>
             </Pressable>
-          </View>
+          </View> : null}
 
-          <View style={styles.weekRow}>
+          {mode !== 'time' ? <View style={styles.weekRow}>
             {weekDays.map((day) => <Text key={day} style={styles.weekDay}>{day}</Text>)}
-          </View>
-          <View style={styles.daysGrid}>
+          </View> : null}
+          {mode !== 'time' ? <View style={styles.daysGrid}>
             {calendarDays(visibleMonth).map((date, index) => {
               if (!date) return <View key={`empty-${index}`} style={styles.dayCell} />;
-              const disabled = Boolean(minimumDay && date < minimumDay);
+              const disabled = Boolean(
+                (minimumDay && date < minimumDay)
+                || (maximumDay && date > maximumDay),
+              );
               const selected = isSameDay(date, value);
               return (
                 <View key={date.toISOString()} style={styles.dayCell}>
@@ -183,9 +248,12 @@ export function DateTimeField({
                 </View>
               );
             })}
-          </View>
+          </View> : null}
 
-          <View style={styles.timeSection}>
+          {mode !== 'date' ? <View style={[
+            styles.timeSection,
+            mode === 'time' && styles.timeOnlySection,
+          ]}>
             <View style={styles.timeHeading}>
               <Text style={styles.timeLabel}>Chọn giờ</Text>
               <Text style={[styles.timeValue, { color: accent }]}>
@@ -219,7 +287,7 @@ export function DateTimeField({
                 </Picker>
               </View>
             </View>
-          </View>
+          </View> : null}
         </View>
       ) : null}
     </View>
@@ -230,6 +298,7 @@ const styles = StyleSheet.create({
   field: { gap: 7 },
   label: { color: '#344054', fontSize: 12, fontWeight: '800' },
   trigger: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 13, borderWidth: 1, borderColor: '#D0D5DD', backgroundColor: '#FFFFFF', paddingHorizontal: 11 },
+  disabledTrigger: { borderColor: '#EAECF0', backgroundColor: '#F9FAFB' },
   calendarIcon: { width: 35, height: 35, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
   calendarIconText: { fontSize: 18, fontWeight: '900' },
   triggerCopy: { flex: 1, gap: 2 },
@@ -251,6 +320,7 @@ const styles = StyleSheet.create({
   dayDisabled: { opacity: 0.36 },
   disabledDayText: { color: '#98A2B3' },
   timeSection: { gap: 9, borderTopWidth: 1, borderTopColor: '#EAECF0', paddingTop: 12 },
+  timeOnlySection: { borderTopWidth: 0, paddingTop: 0 },
   timeHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   timeLabel: { color: '#344054', fontSize: 11, fontWeight: '900' },
   timeValue: { fontSize: 15, fontWeight: '900' },

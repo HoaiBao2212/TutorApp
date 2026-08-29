@@ -1,6 +1,8 @@
 import { supabase } from '@/lib/supabase';
 import type {
   LearningRequest,
+  LearningSchedule,
+  LearningScheduleEvent,
   LearningRequestStatus,
   Subject,
   TeachingPost,
@@ -27,16 +29,24 @@ const requestSelection = `
 async function attachRequestRelations(values: unknown[]) {
   const requests = values as Omit<
     LearningRequest,
-    'student' | 'tutor' | 'subject' | 'teaching_post'
+    'student' | 'tutor' | 'subject' | 'teaching_post' | 'schedules'
   >[];
+  if (requests.length === 0) return [];
+
+  const requestIds = requests.map((request) => request.id);
   const profileIds = [...new Set(requests.flatMap((request) => [request.student_id, request.tutor_id]))];
   const subjectIds = [...new Set(requests.map((request) => request.subject_id))];
   const postIds = [...new Set(requests.map((request) => request.teaching_post_id))];
 
-  const [{ data: profiles }, { data: subjects }, { data: posts }] = await Promise.all([
+  const [{ data: profiles }, { data: subjects }, { data: posts }, { data: schedules }] = await Promise.all([
     supabase.from('profiles').select('id, full_name, avatar_url').in('id', profileIds),
     supabase.from('subjects').select('id, name, slug').in('id', subjectIds),
     supabase.from('teaching_posts').select('id, title, is_active').in('id', postIds),
+    supabase
+      .from('schedules')
+      .select('id, learning_request_id, starts_at, ends_at, status, created_at, updated_at')
+      .in('learning_request_id', requestIds)
+      .order('starts_at', { ascending: true }),
   ]);
 
   const profilesById = new Map(
@@ -52,6 +62,12 @@ async function attachRequestRelations(values: unknown[]) {
       post as Pick<TeachingPost, 'id' | 'title' | 'is_active'>,
     ]),
   );
+  const schedulesByRequestId = new Map<string, LearningSchedule[]>();
+  ((schedules ?? []) as LearningSchedule[]).forEach((schedule) => {
+    const current = schedulesByRequestId.get(schedule.learning_request_id) ?? [];
+    current.push(schedule);
+    schedulesByRequestId.set(schedule.learning_request_id, current);
+  });
 
   return requests.map((request) => ({
     ...request,
@@ -59,6 +75,7 @@ async function attachRequestRelations(values: unknown[]) {
     tutor: profilesById.get(request.tutor_id) ?? null,
     subject: subjectsById.get(request.subject_id) ?? null,
     teaching_post: postsById.get(request.teaching_post_id) ?? null,
+    schedules: schedulesByRequestId.get(request.id) ?? [],
   })) as LearningRequest[];
 }
 
@@ -98,11 +115,49 @@ export function listAcceptedLearningRequests(
   return listLearningRequests(role === 'tutor' ? 'tutor_id' : 'student_id', userId, 'accepted');
 }
 
+export async function listLearningSchedule(
+  userId: string,
+  role: 'student' | 'tutor',
+) {
+  const result = await listAcceptedLearningRequests(userId, role);
+  if (result.error) return { data: [] as LearningScheduleEvent[], error: result.error };
+
+  const events = result.data.flatMap((request) => {
+    return request.schedules
+      .filter((schedule) => schedule.status !== 'cancelled')
+      .map((schedule) => ({
+      id: schedule.id,
+      request_id: request.id,
+      teaching_post_id: request.teaching_post_id,
+      starts_at: schedule.starts_at,
+      ends_at: schedule.ends_at,
+      teaching_mode: request.teaching_mode,
+      location: request.location,
+      subject: request.subject,
+      teaching_post: request.teaching_post,
+      student: request.student,
+      tutor: request.tutor,
+    }));
+  }).sort((left, right) => left.starts_at.localeCompare(right.starts_at));
+
+  return { data: events, error: null };
+}
+
 export async function respondToLearningRequest(
   requestId: string,
   tutorId: string,
   status: Extract<LearningRequestStatus, 'accepted' | 'rejected'>,
+  scheduledDates: string[] = [],
 ) {
+  if (status === 'accepted') {
+    const { data, error } = await supabase.rpc('accept_learning_request_with_schedule', {
+      requested_learning_request_id: requestId,
+      requested_dates: scheduledDates,
+    });
+
+    return { data, error };
+  }
+
   const { data, error } = await supabase
     .from('learning_requests')
     .update({ status, responded_at: new Date().toISOString() })

@@ -42,6 +42,7 @@ function AuthNavigator() {
       <Stack.Protected guard={!!session && !!role}>
         <Stack.Screen name="profile" />
         <Stack.Screen name="posts" />
+        <Stack.Screen name="schedule" />
       </Stack.Protected>
       <Stack.Protected guard={!!session && !role}>
         <Stack.Screen name="role-error" />

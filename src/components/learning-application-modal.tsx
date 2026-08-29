@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -22,6 +22,7 @@ type LearningApplicationModalProps = {
   softAccent: string;
   initialTeachingMode: TeachingPostMode;
   initialLocation: string;
+  expectedSchedule: Record<string, unknown>;
   onClose: () => void;
   onSubmit: (draft: LearningRequestDraft) => Promise<string | null>;
 };
@@ -32,11 +33,69 @@ const modeLabels = {
   hybrid: 'Linh hoạt',
 } as const;
 
-function createDefaultDate(hour: number) {
+function createDefaultDate(daysFromToday: number, hour = 0, minute = 0) {
   const value = new Date();
-  value.setDate(value.getDate() + 1);
-  value.setHours(hour, 0, 0, 0);
+  value.setDate(value.getDate() + daysFromToday);
+  value.setHours(hour, minute, 0, 0);
   return value;
+}
+
+function combineDateAndTime(date: Date, time: Date) {
+  return new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+    time.getHours(),
+    time.getMinutes(),
+    0,
+    0,
+  );
+}
+
+function minutesOfDay(value: Date) {
+  return (value.getHours() * 60) + value.getMinutes();
+}
+
+function endTimeAfter(value: Date) {
+  const next = new Date(value);
+  const nextMinutes = Math.min(minutesOfDay(value) + 120, (23 * 60) + 55);
+  next.setHours(Math.floor(nextMinutes / 60), nextMinutes % 60, 0, 0);
+  return next;
+}
+
+type FixedTimeRange = {
+  startHour: number;
+  startMinute: number;
+  endHour: number;
+  endMinute: number;
+};
+
+function parseFixedTimeRange(expectedSchedule: Record<string, unknown>): FixedTimeRange | null {
+  const summary = expectedSchedule.summary;
+  if (typeof summary !== 'string') return null;
+
+  const matches = Array.from(summary.matchAll(
+    /(?:^|[^\d])([01]?\d|2[0-3])\s*(?::\s*([0-5]\d)|h\s*([0-5]\d)?|giờ(?:\s*([0-5]\d)\s*phút)?)/gi,
+  ));
+  if (matches.length < 2) return null;
+
+  const startHour = Number(matches[0][1]);
+  const startMinute = Number(matches[0][2] ?? matches[0][3] ?? matches[0][4] ?? 0);
+  const endHour = Number(matches[1][1]);
+  const endMinute = Number(matches[1][2] ?? matches[1][3] ?? matches[1][4] ?? 0);
+  if ((endHour * 60) + endMinute <= (startHour * 60) + startMinute) return null;
+
+  return { startHour, startMinute, endHour, endMinute };
+}
+
+function withTime(value: Date, hour: number, minute: number) {
+  const next = new Date(value);
+  next.setHours(hour, minute, 0, 0);
+  return next;
+}
+
+function formatFixedTime(hour: number, minute: number) {
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
 export function LearningApplicationModal({
@@ -46,18 +105,33 @@ export function LearningApplicationModal({
   softAccent,
   initialTeachingMode,
   initialLocation,
+  expectedSchedule,
   onClose,
   onSubmit,
 }: LearningApplicationModalProps) {
   const [learningGoal, setLearningGoal] = useState('');
   const [message, setMessage] = useState('');
-  const [preferredStart, setPreferredStart] = useState(() => createDefaultDate(19));
-  const [preferredEnd, setPreferredEnd] = useState(() => createDefaultDate(21));
-  const [activeDateField, setActiveDateField] = useState<'start' | 'end' | null>(null);
+  const [preferredStartDate, setPreferredStartDate] = useState(() => createDefaultDate(1));
+  const [preferredEndDate, setPreferredEndDate] = useState(() => createDefaultDate(14));
+  const [preferredStartTime, setPreferredStartTime] = useState(() => createDefaultDate(1, 19));
+  const [preferredEndTime, setPreferredEndTime] = useState(() => createDefaultDate(1, 21));
+  const [activeDateField, setActiveDateField] = useState<
+    'startDate' | 'endDate' | 'startTime' | 'endTime' | null
+  >(null);
   const [teachingMode, setTeachingMode] = useState<TeachingPostMode>(initialTeachingMode);
   const [location, setLocation] = useState(initialLocation);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const fixedTimeRange = useMemo(
+    () => parseFixedTimeRange(expectedSchedule),
+    [expectedSchedule],
+  );
+  const effectiveStartTime = fixedTimeRange
+    ? withTime(preferredStartTime, fixedTimeRange.startHour, fixedTimeRange.startMinute)
+    : preferredStartTime;
+  const effectiveEndTime = fixedTimeRange
+    ? withTime(preferredEndTime, fixedTimeRange.endHour, fixedTimeRange.endMinute)
+    : preferredEndTime;
 
   const closeModal = () => {
     if (!isSubmitting) {
@@ -75,7 +149,11 @@ export function LearningApplicationModal({
       return;
     }
 
-    if (preferredStart >= preferredEnd) {
+    if (preferredStartDate > preferredEndDate) {
+      setErrorMessage('Ngày kết thúc không được trước ngày bắt đầu.');
+      return;
+    }
+    if (minutesOfDay(effectiveEndTime) <= minutesOfDay(effectiveStartTime)) {
       setErrorMessage('Thời gian kết thúc phải sau thời gian bắt đầu.');
       return;
     }
@@ -88,8 +166,8 @@ export function LearningApplicationModal({
     const submitError = await onSubmit({
       learningGoal,
       message,
-      preferredStartsAt: preferredStart.toISOString(),
-      preferredEndsAt: preferredEnd.toISOString(),
+      preferredStartsAt: combineDateAndTime(preferredStartDate, effectiveStartTime).toISOString(),
+      preferredEndsAt: combineDateAndTime(preferredEndDate, effectiveEndTime).toISOString(),
       teachingMode,
       location,
     });
@@ -102,8 +180,10 @@ export function LearningApplicationModal({
 
     setLearningGoal('');
     setMessage('');
-    setPreferredStart(createDefaultDate(19));
-    setPreferredEnd(createDefaultDate(21));
+    setPreferredStartDate(createDefaultDate(1));
+    setPreferredEndDate(createDefaultDate(14));
+    setPreferredStartTime(createDefaultDate(1, 19));
+    setPreferredEndTime(createDefaultDate(1, 21));
     setActiveDateField(null);
     setErrorMessage(null);
     onClose();
@@ -186,31 +266,87 @@ export function LearningApplicationModal({
               />
             </View>
 
-            <DateTimeField
-              accent={accent}
-              expanded={activeDateField === 'start'}
-              label="Bắt đầu mong muốn *"
-              onChange={(value) => {
-                setPreferredStart(value);
-                setPreferredEnd((current) => (
-                  current <= value ? new Date(value.getTime() + (2 * 60 * 60 * 1000)) : current
-                ));
-              }}
-              onToggle={() => setActiveDateField((current) => current === 'start' ? null : 'start')}
-              softAccent={softAccent}
-              value={preferredStart}
-            />
+            <View style={styles.rangeSection}>
+              <Text style={styles.rangeTitle}>Khoảng ngày có thể học</Text>
+              <View style={styles.rangeGrid}>
+                <View style={styles.rangeField}>
+                  <DateTimeField
+                    accent={accent}
+                    expanded={activeDateField === 'startDate'}
+                    label="Ngày bắt đầu *"
+                    minimumDate={createDefaultDate(1)}
+                    mode="date"
+                    onChange={(value) => {
+                      setPreferredStartDate(value);
+                      if (preferredEndDate < value) setPreferredEndDate(value);
+                    }}
+                    onToggle={() => setActiveDateField((current) => current === 'startDate' ? null : 'startDate')}
+                    softAccent={softAccent}
+                    value={preferredStartDate}
+                  />
+                </View>
+                <View style={styles.rangeField}>
+                  <DateTimeField
+                    accent={accent}
+                    expanded={activeDateField === 'endDate'}
+                    label="Ngày kết thúc *"
+                    minimumDate={preferredStartDate}
+                    mode="date"
+                    onChange={setPreferredEndDate}
+                    onToggle={() => setActiveDateField((current) => current === 'endDate' ? null : 'endDate')}
+                    softAccent={softAccent}
+                    value={preferredEndDate}
+                  />
+                </View>
+              </View>
+            </View>
 
-            <DateTimeField
-              accent={accent}
-              expanded={activeDateField === 'end'}
-              label="Kết thúc buổi đầu *"
-              minimumDate={new Date(preferredStart.getTime() + (5 * 60 * 1000))}
-              onChange={setPreferredEnd}
-              onToggle={() => setActiveDateField((current) => current === 'end' ? null : 'end')}
-              softAccent={softAccent}
-              value={preferredEnd}
-            />
+            <View style={styles.rangeSection}>
+              <Text style={styles.rangeTitle}>Khung giờ có thể học mỗi ngày</Text>
+              {fixedTimeRange ? (
+                <View style={[styles.fixedTimeNotice, { backgroundColor: softAccent }]}>
+                  <Text style={[styles.fixedTimeNoticeTitle, { color: accent }]}>KHUNG GIỜ CỦA GIA SƯ</Text>
+                  <Text style={styles.fixedTimeNoticeText}>
+                    Gia sư đã ấn định {formatFixedTime(fixedTimeRange.startHour, fixedTimeRange.startMinute)} – {formatFixedTime(fixedTimeRange.endHour, fixedTimeRange.endMinute)}. Bạn không thể thay đổi khung giờ này.
+                  </Text>
+                </View>
+              ) : null}
+              <View style={styles.rangeGrid}>
+                <View style={styles.rangeField}>
+                  <DateTimeField
+                    accent={accent}
+                    disabled={Boolean(fixedTimeRange)}
+                    expanded={activeDateField === 'startTime'}
+                    label="Thời gian bắt đầu *"
+                    maximumDate={createDefaultDate(1, 23, 50)}
+                    mode="time"
+                    onChange={(value) => {
+                      setPreferredStartTime(value);
+                      if (minutesOfDay(preferredEndTime) <= minutesOfDay(value)) {
+                        setPreferredEndTime(endTimeAfter(value));
+                      }
+                    }}
+                    onToggle={() => setActiveDateField((current) => current === 'startTime' ? null : 'startTime')}
+                    softAccent={softAccent}
+                    value={effectiveStartTime}
+                  />
+                </View>
+                <View style={styles.rangeField}>
+                  <DateTimeField
+                    accent={accent}
+                    disabled={Boolean(fixedTimeRange)}
+                    expanded={activeDateField === 'endTime'}
+                    label="Thời gian kết thúc *"
+                    minimumDate={new Date(effectiveStartTime.getTime() + (5 * 60 * 1000))}
+                    mode="time"
+                    onChange={setPreferredEndTime}
+                    onToggle={() => setActiveDateField((current) => current === 'endTime' ? null : 'endTime')}
+                    softAccent={softAccent}
+                    value={effectiveEndTime}
+                  />
+                </View>
+              </View>
+            </View>
 
             <View style={styles.field}>
               <Text style={styles.label}>Hình thức học mong muốn</Text>
@@ -301,6 +437,13 @@ const styles = StyleSheet.create({
   noticeTitle: { fontSize: 11, fontWeight: '900' },
   noticeText: { color: '#667085', fontSize: 10, lineHeight: 16 },
   field: { gap: 7 },
+  rangeSection: { gap: 8 },
+  rangeTitle: { color: '#344054', fontSize: 12, fontWeight: '900' },
+  fixedTimeNotice: { borderRadius: 13, padding: 12, gap: 4 },
+  fixedTimeNoticeTitle: { fontSize: 8, fontWeight: '900', letterSpacing: 0.7 },
+  fixedTimeNoticeText: { color: '#475467', fontSize: 10, lineHeight: 16, fontWeight: '700' },
+  rangeGrid: { flexDirection: 'row', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 },
+  rangeField: { flex: 1, minWidth: 250 },
   label: { color: '#344054', fontSize: 12, fontWeight: '800' },
   input: { minHeight: 49, borderRadius: 13, borderWidth: 1, borderColor: '#D0D5DD', color: '#101828', backgroundColor: '#FFFFFF', paddingHorizontal: 13, fontSize: 13 },
   multilineInput: { minHeight: 100, paddingTop: 12, paddingBottom: 12 },

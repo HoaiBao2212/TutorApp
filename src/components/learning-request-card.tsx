@@ -34,6 +34,18 @@ function formatDateTime(value: string) {
   }).format(new Date(value));
 }
 
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+  }).format(new Date(value));
+}
+
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat('vi-VN', {
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(new Date(value));
+}
+
 export function LearningRequestCard({
   request,
   viewerRole,
@@ -93,9 +105,14 @@ export function LearningRequestCard({
 
       <View style={styles.metaGrid}>
         <View style={styles.metaItem}>
-          <Text style={styles.metaLabel}>Thời gian mong muốn</Text>
-          <Text style={styles.metaValue}>{formatDateTime(request.preferred_starts_at)}</Text>
-          <Text style={styles.metaSubvalue}>đến {formatDateTime(request.preferred_ends_at)}</Text>
+          <Text style={styles.metaLabel}>Khoảng ngày có thể học</Text>
+          <Text style={styles.metaValue}>{formatDate(request.preferred_starts_at)}</Text>
+          <Text style={styles.metaSubvalue}>đến {formatDate(request.preferred_ends_at)}</Text>
+        </View>
+        <View style={styles.metaItem}>
+          <Text style={styles.metaLabel}>Khung giờ có thể học</Text>
+          <Text style={styles.metaValue}>{formatTime(request.preferred_starts_at)}</Text>
+          <Text style={styles.metaSubvalue}>đến {formatTime(request.preferred_ends_at)}</Text>
         </View>
         <View style={styles.metaItem}>
           <Text style={styles.metaLabel}>Hình thức</Text>
@@ -105,6 +122,21 @@ export function LearningRequestCard({
           </Text>
         </View>
       </View>
+
+      {request.status === 'accepted' && request.schedules.length > 0 ? (
+        <View style={[styles.scheduleBox, { backgroundColor: softAccent }]}>
+          <Text style={[styles.scheduleLabel, { color: accent }]}>LỊCH ĐÃ ĐƯỢC GIA SƯ XÁC NHẬN</Text>
+          <Text style={styles.scheduleDates}>
+            {request.schedules
+              .filter((schedule) => schedule.status !== 'cancelled')
+              .map((schedule) => formatDate(schedule.starts_at))
+              .join('  •  ')}
+          </Text>
+          <Text style={styles.scheduleTime}>
+            Mỗi buổi {formatTime(request.preferred_starts_at)} – {formatTime(request.preferred_ends_at)}
+          </Text>
+        </View>
+      ) : null}
 
       {request.status === 'pending' ? (
         <View style={styles.actions}>
@@ -172,6 +204,10 @@ const styles = StyleSheet.create({
   metaLabel: { color: '#98A2B3', fontSize: 8, fontWeight: '800', textTransform: 'uppercase' },
   metaValue: { color: '#344054', fontSize: 11, fontWeight: '900' },
   metaSubvalue: { color: '#667085', fontSize: 9 },
+  scheduleBox: { borderRadius: 13, padding: 13, gap: 4 },
+  scheduleLabel: { fontSize: 8, fontWeight: '900', letterSpacing: 0.6 },
+  scheduleDates: { color: '#344054', fontSize: 11, lineHeight: 18, fontWeight: '900' },
+  scheduleTime: { color: '#667085', fontSize: 9, fontWeight: '700' },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 9, paddingTop: 2 },
   secondaryButton: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: '#FDA29B', paddingHorizontal: 16 },
   rejectText: { color: '#B42318', fontSize: 11, fontWeight: '900' },

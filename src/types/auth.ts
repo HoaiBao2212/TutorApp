@@ -84,6 +84,17 @@ export type TeachingPostDraft = {
 };
 
 export type LearningRequestStatus = 'pending' | 'accepted' | 'rejected' | 'cancelled';
+export type ScheduleStatus = 'scheduled' | 'ongoing' | 'completed' | 'cancelled';
+
+export type LearningSchedule = {
+  id: string;
+  learning_request_id: string;
+  starts_at: string;
+  ends_at: string;
+  status: ScheduleStatus;
+  created_at: string;
+  updated_at: string;
+};
 
 export type LearningRequestDraft = {
   learningGoal: string;
@@ -97,6 +108,7 @@ export type LearningRequestDraft = {
 export type LearningRequestSummary = {
   id: string;
   status: LearningRequestStatus;
+  teaching_mode: TeachingPostMode;
   created_at: string;
 };
 
@@ -120,4 +132,19 @@ export type LearningRequest = {
   tutor: Pick<UserProfile, 'full_name' | 'avatar_url'> | null;
   subject: Subject | null;
   teaching_post: Pick<TeachingPost, 'id' | 'title' | 'is_active'> | null;
+  schedules: LearningSchedule[];
+};
+
+export type LearningScheduleEvent = {
+  id: string;
+  request_id: string;
+  teaching_post_id: string;
+  starts_at: string;
+  ends_at: string;
+  teaching_mode: TeachingPostMode;
+  location: string | null;
+  subject: Subject | null;
+  teaching_post: Pick<TeachingPost, 'id' | 'title' | 'is_active'> | null;
+  student: Pick<UserProfile, 'full_name' | 'avatar_url'> | null;
+  tutor: Pick<UserProfile, 'full_name' | 'avatar_url'> | null;
 };

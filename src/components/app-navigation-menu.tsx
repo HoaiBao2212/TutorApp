@@ -5,9 +5,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/context/auth-context';
 import type { UserRole } from '@/types/auth';
 
-type NavigationItem = 'posts' | 'requests' | 'tutors';
+type NavigationItem = 'posts' | 'requests' | 'tutors' | 'schedule';
 
 const TUTOR_DIRECTORY_ROUTE = '/tutors' as Href;
+const SCHEDULE_ROUTE = '/schedule' as Href;
 
 type AppNavigationMenuProps = {
   accent: string;
@@ -98,6 +99,19 @@ export function AppNavigationMenu({
             <Text style={[styles.icon, { color: accent }]}>◎</Text>
             <Text style={styles.itemText}>{role === 'tutor' ? 'Đơn ứng tuyển' : 'Đơn của tôi'}</Text>
             {activeItem === 'requests' ? <Text style={[styles.mark, { color: accent }]}>✓</Text> : null}
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="menuitem"
+            onPress={() => closeAndRun(() => router.replace(SCHEDULE_ROUTE))}
+            style={({ pressed }) => [
+              styles.item,
+              activeItem === 'schedule' && { backgroundColor: softAccent },
+              pressed && styles.itemPressed,
+            ]}>
+            <Text style={[styles.icon, { color: accent }]}>▦</Text>
+            <Text style={styles.itemText}>Lịch trình</Text>
+            {activeItem === 'schedule' ? <Text style={[styles.mark, { color: accent }]}>✓</Text> : null}
           </Pressable>
 
           <Pressable

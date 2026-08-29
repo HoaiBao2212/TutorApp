@@ -169,7 +169,7 @@ export async function updateTeachingPost(
 export async function getStudentApplication(postId: string, studentId: string) {
   const { data, error } = await supabase
     .from('learning_requests')
-    .select('id, status, created_at')
+    .select('id, status, teaching_mode, created_at')
     .eq('teaching_post_id', postId)
     .eq('student_id', studentId)
     .order('created_at', { ascending: false })
@@ -199,7 +199,7 @@ export async function applyToTeachingPost(
       location: draft.location.trim() || null,
       status: 'pending',
     })
-    .select('id, status, created_at')
+    .select('id, status, teaching_mode, created_at')
     .single();
 
   return { data: (data as LearningRequestSummary | null) ?? null, error };

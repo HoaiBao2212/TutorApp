@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppNavigationMenu } from '@/components/app-navigation-menu';
 import { LearningRequestCard } from '@/components/learning-request-card';
+import { ScheduleAcceptanceModal } from '@/components/schedule-acceptance-modal';
 import { useAuth } from '@/context/auth-context';
 import {
   cancelLearningRequest,
@@ -47,6 +48,7 @@ export function LearningRequestsScreen({ viewerRole }: LearningRequestsScreenPro
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [acceptingRequest, setAcceptingRequest] = useState<LearningRequest | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fetchRequests = useCallback(async (refresh = false) => {
@@ -104,7 +106,7 @@ export function LearningRequestsScreen({ viewerRole }: LearningRequestsScreenPro
 
   const updateRequest = async (
     request: LearningRequest,
-    status: Extract<LearningRequestStatus, 'accepted' | 'rejected' | 'cancelled'>,
+    status: Extract<LearningRequestStatus, 'rejected' | 'cancelled'>,
   ) => {
     if (!profile) return;
 
@@ -133,6 +135,28 @@ export function LearningRequestsScreen({ viewerRole }: LearningRequestsScreenPro
           }
         : item
     )));
+  };
+
+  const acceptRequest = async (scheduledDates: string[]) => {
+    if (!profile || !acceptingRequest) return 'Không tìm thấy đơn ứng tuyển.';
+
+    setUpdatingId(acceptingRequest.id);
+    setErrorMessage(null);
+    const result = await respondToLearningRequest(
+      acceptingRequest.id,
+      profile.id,
+      'accepted',
+      scheduledDates,
+    );
+    setUpdatingId(null);
+
+    if (result.error) {
+      return 'Không thể chấp nhận đơn. Hãy kiểm tra migration hoặc đơn có thể đã được xử lý.';
+    }
+
+    await fetchRequests();
+    setAcceptingRequest(null);
+    return null;
   };
 
   return (
@@ -237,7 +261,7 @@ export function LearningRequestsScreen({ viewerRole }: LearningRequestsScreenPro
                   accent={theme.accent}
                   isUpdating={updatingId === request.id}
                   key={request.id}
-                  onAccept={() => void updateRequest(request, 'accepted')}
+                  onAccept={() => setAcceptingRequest(request)}
                   onCancel={() => void updateRequest(request, 'cancelled')}
                   onReject={() => void updateRequest(request, 'rejected')}
                   onViewClass={() => router.push({ pathname: '/posts/[id]', params: { id: request.teaching_post_id } })}
@@ -250,6 +274,20 @@ export function LearningRequestsScreen({ viewerRole }: LearningRequestsScreenPro
           )}
         </View>
       </ScrollView>
+
+      {viewerRole === 'tutor' && acceptingRequest ? (
+        <ScheduleAcceptanceModal
+          accent={theme.accent}
+          isSubmitting={updatingId === acceptingRequest.id}
+          key={acceptingRequest.id}
+          onClose={() => {
+            if (updatingId !== acceptingRequest.id) setAcceptingRequest(null);
+          }}
+          onSubmit={acceptRequest}
+          request={acceptingRequest}
+          softAccent={theme.softAccent}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }

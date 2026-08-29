@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -222,6 +223,22 @@ export default function TeachingPostDetailScreen() {
                     <View style={styles.successBox}>
                       <Text style={styles.successTitle}>Đơn đã được gửi</Text>
                       <Text style={styles.successText}>{requestStatusLabels[application.status]}</Text>
+                      {application.status === 'accepted' && application.teaching_mode === 'online' ? (
+                        <Pressable
+                          accessibilityLabel="Vào lớp học trực tuyến"
+                          accessibilityRole="button"
+                          onPress={() => Alert.alert(
+                            'Phòng học trực tuyến',
+                            'Thông tin phòng học sẽ hiển thị khi gia sư cập nhật.',
+                          )}
+                          style={({ pressed }) => [
+                            styles.enterClassButton,
+                            { backgroundColor: theme.accent },
+                            pressed && styles.pressed,
+                          ]}>
+                          <Text style={styles.enterClassButtonText}>Vào lớp học</Text>
+                        </Pressable>
+                      ) : null}
                     </View>
                   ) : (
                     <View style={styles.applyPrompt}>
@@ -288,6 +305,7 @@ export default function TeachingPostDetailScreen() {
           accent={theme.accent}
           initialLocation={post.location ?? ''}
           initialTeachingMode={post.teaching_mode}
+          expectedSchedule={post.expected_schedule}
           onClose={() => setIsApplyModalOpen(false)}
           onSubmit={submitApplication}
           postTitle={post.title}
@@ -351,6 +369,8 @@ const styles = StyleSheet.create({
   successBox: { borderRadius: 14, borderWidth: 1, borderColor: '#ABEFC6', backgroundColor: '#ECFDF3', padding: 15, gap: 4 },
   successTitle: { color: '#067647', fontSize: 14, fontWeight: '900' },
   successText: { color: '#067647', fontSize: 11 },
+  enterClassButton: { minHeight: 46, alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center', borderRadius: 13, marginTop: 8, paddingHorizontal: 18 },
+  enterClassButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
   rateCard: { alignItems: 'center', borderRadius: 22, padding: 22, gap: 4 },
   rateLabel: { color: '#667085', fontSize: 10, fontWeight: '800' },
   rateValue: { fontSize: 30, lineHeight: 35, fontWeight: '900' },

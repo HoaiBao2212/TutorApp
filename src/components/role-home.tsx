@@ -6,12 +6,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MonthCalendar } from '@/components/month-calendar';
 import { UserAvatar } from '@/components/user-avatar';
 import { useAuth } from '@/context/auth-context';
-import { listAcceptedLearningRequests } from '@/lib/learning-requests';
-import type { LearningRequest, UserRole } from '@/types/auth';
+import { listLearningSchedule } from '@/lib/learning-requests';
+import type { LearningScheduleEvent, UserRole } from '@/types/auth';
 
 type RoleHomeProps = { role: UserRole };
 
 const TUTOR_DIRECTORY_ROUTE = '/tutors' as Href;
+const SCHEDULE_ROUTE = '/schedule' as Href;
 
 const roleContent = {
   student: {
@@ -47,13 +48,13 @@ export function RoleHome({ role }: RoleHomeProps) {
   const content = roleContent[role];
   const [activeTab, setActiveTab] = useState<'home' | 'calendar'>('home');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [calendarEvents, setCalendarEvents] = useState<LearningRequest[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<LearningScheduleEvent[]>([]);
   const [isCalendarLoading, setIsCalendarLoading] = useState(true);
   const [calendarError, setCalendarError] = useState<string | null>(null);
   const today = useMemo(() => new Date(), []);
   const todayEventCount = useMemo(
     () => calendarEvents.filter((event) => (
-      isSameDay(new Date(event.preferred_starts_at), today)
+      isSameDay(new Date(event.starts_at), today)
     )).length,
     [calendarEvents, today],
   );
@@ -63,7 +64,7 @@ export function RoleHome({ role }: RoleHomeProps) {
       let isActive = true;
       if (!profile) return undefined;
 
-      listAcceptedLearningRequests(profile.id, role).then(({ data, error }) => {
+      listLearningSchedule(profile.id, role).then(({ data, error }) => {
         if (!isActive) return;
         if (error) {
           setCalendarError('Không thể tải các buổi học đã được chấp nhận.');
@@ -130,21 +131,6 @@ export function RoleHome({ role }: RoleHomeProps) {
 
                   <Pressable
                     accessibilityRole="menuitem"
-                    onPress={() => selectTab('calendar')}
-                    style={({ pressed }) => [
-                      styles.dropdownItem,
-                      activeTab === 'calendar' && { backgroundColor: content.softAccent },
-                      pressed && styles.dropdownItemPressed,
-                    ]}>
-                    <Text style={[styles.dropdownIcon, { color: content.accent }]}>▦</Text>
-                    <Text style={styles.dropdownItemText}>Lịch</Text>
-                    {activeTab === 'calendar' ? (
-                      <Text style={[styles.selectedMark, { color: content.accent }]}>✓</Text>
-                    ) : null}
-                  </Pressable>
-
-                  <Pressable
-                    accessibilityRole="menuitem"
                     onPress={() => {
                       setIsMenuOpen(false);
                       router.push('/posts');
@@ -191,6 +177,20 @@ export function RoleHome({ role }: RoleHomeProps) {
                     <Text style={styles.dropdownItemText}>
                       {role === 'tutor' ? 'Đơn ứng tuyển' : 'Đơn của tôi'}
                     </Text>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="menuitem"
+                    onPress={() => {
+                      setIsMenuOpen(false);
+                      router.push(SCHEDULE_ROUTE);
+                    }}
+                    style={({ pressed }) => [
+                      styles.dropdownItem,
+                      pressed && styles.dropdownItemPressed,
+                    ]}>
+                    <Text style={[styles.dropdownIcon, { color: content.accent }]}>▦</Text>
+                    <Text style={styles.dropdownItemText}>Lịch trình</Text>
                   </Pressable>
 
                   <Pressable
